@@ -125,7 +125,7 @@ export const Share = () => {
           <VStack spacing="$3" alignItems="stretch">
             {/* 分享码 */}
             <HStack spacing="$2" w="$full">
-              <Text size="sm" whiteSpace="nowrap" minW="100px">
+              <Text size="sm" css={{ whiteSpace: "nowrap" }} minW="100px">
                 {t("shares.pwd")}:
               </Text>
               <Input
@@ -146,7 +146,7 @@ export const Share = () => {
 
             {/* 最大访问次数 */}
             <HStack spacing="$2" w="$full">
-              <Text size="sm" whiteSpace="nowrap" minW="100px">
+              <Text size="sm" css={{ whiteSpace: "nowrap" }} minW="100px">
                 {t("shares.max_accessed")}:
               </Text>
               <Input
@@ -161,7 +161,7 @@ export const Share = () => {
 
             {/* 有效期下拉（默认 2 天） */}
             <HStack spacing="$2" w="$full">
-              <Text size="sm" whiteSpace="nowrap" minW="100px">
+              <Text size="sm" css={{ whiteSpace: "nowrap" }} minW="100px">
                 {t("shares.expires")}:
               </Text>
               <Select
