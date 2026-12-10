@@ -15,8 +15,14 @@
 #      the backup branch: the sync machinery, the fork build_release.yml,
 #      LOCAL_CHANGES.md, and src/pages/home/toolbar/Share.tsx (a deliberate
 #      full-file fork override; see .github/LOCAL_CHANGES.md).
-#   5. Remove upstream-only workflows that cannot work in this fork
-#      (Gitee mirror, Crowdin/i18n bot, auto-format bot).
+#   5. Keep the .github/workflows directory exactly as it was before the
+#      sync: pushes made with the Actions GITHUB_TOKEN are rejected when
+#      they create or update workflow files. Upstream changes to workflow
+#      files are therefore not applied automatically; they are listed in
+#      the run summary and a GitHub issue for manual review. (Upstream-only
+#      workflows that cannot work in this fork — Gitee mirror, Crowdin/
+#      i18n bot, auto-format bot — were deleted once at setup time and
+#      stay deleted because the directory is preserved as-is.)
 #   6. Push main (restarting the sync if main moved meanwhile), mirror
 #      upstream tags except the release tag being built, then trigger
 #      build_release.yml for the latest upstream version if this
@@ -36,11 +42,7 @@ PRESERVED_FILES=(
   ".github/LOCAL_CHANGES.md"
   "src/pages/home/toolbar/Share.tsx"
 )
-REMOVED_FILES=(
-  ".github/workflows/sync_repo.yml"
-  ".github/workflows/i18n_sync.yml"
-  ".github/workflows/format.yml"
-)
+WF_CHANGES=""
 
 summary() {
   echo "$1"
@@ -83,6 +85,7 @@ else
   summary "- Backup branch pushed before any change: \`$BACKUP_BRANCH\`"
 
   MERGE_BASE="$(git merge-base HEAD "upstream/$UPSTREAM_BRANCH")"
+  WF_CHANGES="$(git diff --name-only "$MERGE_BASE" "upstream/$UPSTREAM_BRANCH" -- .github/workflows || true)"
   mapfile -t OWN_COMMITS < <(git rev-list --reverse --no-merges "$MERGE_BASE..HEAD")
   summary "- Local commits since merge base: ${#OWN_COMMITS[@]}"
 
@@ -120,16 +123,26 @@ else
     fi
   fi
 
-  # Remove upstream-only workflows (idempotent).
-  for f in "${REMOVED_FILES[@]}"; do
-    if [ -e "$f" ]; then
-      git rm -q "$f" || rm -f "$f"
+  # Preserve the workflows directory exactly as before the sync (see
+  # policy point 5): drop workflow files that only exist upstream and
+  # restore the pre-sync contents of the rest.
+  for f in .github/workflows/*; do
+    [ -e "$f" ] || continue
+    if ! git cat-file -e "$BACKUP_BRANCH:$f" 2>/dev/null; then
+      git rm -q "$f"
     fi
   done
-  git add -A -- .github
+  git checkout "$BACKUP_BRANCH" -- .github/workflows
+  git add -A -- .github/workflows
   if ! git diff --cached --quiet; then
-    git commit -m "chore(sync): remove upstream-only workflows"
-    summary "- Removed upstream-only workflows: ${REMOVED_FILES[*]}"
+    git commit -m "chore(sync): keep fork workflow files (upstream workflow changes need manual review)"
+    summary "- Kept pre-sync workflow files; upstream workflow changes were not applied automatically."
+  fi
+  if [ -n "$WF_CHANGES" ]; then
+    summary "- Upstream changed workflow files since merge base:"
+    while IFS= read -r wf; do
+      summary "  - \`$wf\`"
+    done <<< "$WF_CHANGES"
   fi
 
   # If main moved on the remote while we worked (e.g. another bot pushed),
@@ -180,22 +193,41 @@ else
   summary "- Triggered build_release.yml for version \`$VERSION\` (upstream tag \`$LATEST_TAG\`)."
 fi
 
-if [ "${#SKIPPED[@]}" -gt 0 ]; then
-  BODY="The monthly upstream sync on $(date -u +%Y-%m-%d) could not re-apply ${#SKIPPED[@]} local commit(s) because they conflict with upstream.
+if [ "${#SKIPPED[@]}" -gt 0 ] || [ -n "$WF_CHANGES" ]; then
+  BODY="The monthly upstream sync on $(date -u +%Y-%m-%d) needs manual review.
 
 Backup branch (contains the exact pre-sync main): \`$BACKUP_BRANCH\`
+"
+  if [ "${#SKIPPED[@]}" -gt 0 ]; then
+    BODY="$BODY
+## Skipped local commits
 
-Skipped commits:
+These local commits conflict with upstream and were not re-applied:
+
 "
-  for s in "${SKIPPED[@]}"; do
-    BODY="$BODY- \`$s\`
+    for s in "${SKIPPED[@]}"; do
+      BODY="$BODY- \`$s\`
 "
-  done
-  BODY="$BODY
-Preserved fork files (sync machinery, build_release.yml, Share.tsx override) were restored from the backup branch automatically. For any other skipped commit, restore it manually with \`git cherry-pick <sha>\` from the backup branch and resolve the conflict, or copy the needed files from \`$BACKUP_BRANCH\`. If build_release.yml or Share.tsx was restored over upstream changes, review the upstream diff for those files."
+    done
+    BODY="$BODY
+Preserved fork files (sync machinery, build_release.yml, Share.tsx override) were restored from the backup branch automatically. For any other skipped commit, restore it manually with \`git cherry-pick <sha>\` from the backup branch and resolve the conflict, or copy the needed files from \`$BACKUP_BRANCH\`. If build_release.yml or Share.tsx was restored over upstream changes, review the upstream diff for those files.
+"
+  fi
+  if [ -n "$WF_CHANGES" ]; then
+    BODY="$BODY
+## Upstream workflow changes not applied
+
+Pushes made with the Actions GITHUB_TOKEN cannot create or update workflow files, so the sync kept the pre-sync .github/workflows directory. Upstream changed these workflow files since the merge base; review and apply the relevant parts manually:
+
+"
+    while IFS= read -r wf; do
+      BODY="$BODY- \`$wf\`
+"
+    done <<< "$WF_CHANGES"
+  fi
   "$GH" issue create \
-    --title "Upstream sync: ${#SKIPPED[@]} local commit(s) skipped on $(date -u +%Y-%m-%d)" \
-    --body "$BODY" || summary "- Warning: could not create issue for skipped commits."
+    --title "Upstream sync needs review: $(date -u +%Y-%m-%d) (${#SKIPPED[@]} skipped commit(s), workflow changes: $([ -n "$WF_CHANGES" ] && echo yes || echo no))" \
+    --body "$BODY" || summary "- Warning: could not create review issue."
 fi
 
 summary "- Sync finished."
