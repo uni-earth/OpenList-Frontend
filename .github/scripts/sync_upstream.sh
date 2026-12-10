@@ -35,6 +35,15 @@ MAIN_BRANCH="${MAIN_BRANCH:-main}"
 GH="${GH_BIN:-gh}"
 ATTEMPT="${SYNC_ATTEMPT:-1}"
 
+# Pin gh to THIS repository. Without GH_REPO, gh resolves the base repo
+# from the git remotes and picks the upstream remote in a fork checkout,
+# which made release checks, workflow dispatch and issue creation target
+# OpenListTeam/OpenList-Frontend instead of this fork (first sync run,
+# 2026-12-10: release v4.2.10 was wrongly reported as already existing).
+if [ -n "${GITHUB_REPOSITORY:-}" ]; then
+  export GH_REPO="$GITHUB_REPOSITORY"
+fi
+
 PRESERVED_FILES=(
   ".github/workflows/sync_upstream.yml"
   ".github/scripts/sync_upstream.sh"
@@ -170,6 +179,7 @@ LATEST_TAG="$(git for-each-ref --merged="upstream/$UPSTREAM_BRANCH" --sort=-v:re
 while IFS= read -r tag; do
   [ -n "$tag" ] || continue
   case "$tag" in
+    v0.0.0) continue ;;  # upstream placeholder tag; not a release
     v[0-9]*) ;;
     *) continue ;;  # skip non-version tags such as edge / beta-media
   esac
