@@ -189,6 +189,9 @@ while IFS= read -r tag; do
   if "$GH" release view "$tag" >/dev/null 2>&1; then
     continue
   fi
+  if [ -n "$(git tag -l "$tag")" ]; then
+    continue  # already present here (mirrored earlier or a fork tag)
+  fi
   git push origin "+refs/upstream-tags/$tag:refs/tags/$tag" >/dev/null 2>&1 || \
     summary "- Warning: could not mirror tag \`$tag\`"
 done < <(git for-each-ref --format='%(refname:strip=2)' refs/upstream-tags/)
