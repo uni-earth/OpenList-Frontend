@@ -32,8 +32,9 @@
   （每月 10 号 03:00 UTC / 北京时间 11:00，也可手动触发）。
 - 本文件。
 
-已移除的上游专属工作流（在 fork 里依赖上游 secrets/基础设施，只会报错
-或与同步竞态；翻译与格式化成果会随上游同步带入）：
+已移除的上游专属工作流（2026-12-10 首次设置时删除；在 fork 里依赖
+上游 secrets/基础设施，只会报错或与同步竞态；翻译与格式化成果会随
+上游同步带入）：
 
 - `.github/workflows/sync_repo.yml`（上游 Gitee 镜像）
 - `.github/workflows/i18n_sync.yml`（上游 Crowdin/i18n 机器人）
@@ -48,7 +49,12 @@
 4. 有提交被跳过时，自动从备份分支恢复「整文件覆盖」与同步机制文件，
    保证发版与下月同步不中断；若上游改动过 `build_release.yml` 或
    `Share.tsx`，恢复后请对照上游 diff 复核一次。
-5. 同步后镜像上游 tag（已有 Release 的 tag 与本次待发版 tag 除外），
+5. `.github/workflows/` 目录整体保持同步前状态：GitHub Actions 的
+   GITHUB_TOKEN 无权推送 workflow 文件变更，强行合并会导致整次同步
+   被拒绝。因此上游对 workflow 文件的改动不会自动应用，同步会在
+   issue 中列出改动文件供人工复核后手动应用（上游改 workflow 的
+   频率很低，通常只是 Node 版本号之类的小改动）。
+6. 同步后镜像上游 tag（已有 Release 的 tag 与本次待发版 tag 除外），
    并以最新上游版本号触发 `build_release.yml` 发版；该版本已有
    Release 时跳过。
 
