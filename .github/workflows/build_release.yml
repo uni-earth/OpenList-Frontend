@@ -15,6 +15,14 @@
 #
 # 若想连这最后一个冲突源也消掉：把本文件改名为 fork_release.yml，
 # 官方同名文件保持原样即可（两者不会互相触发）。
+#
+# 2026-12-10 同步适配（见 .github/LOCAL_CHANGES.md）：
+#   - 上游 #740 已移除 lite 精简版构建（build:lite 不复存在），本流程
+#     不再产出精简版，只发标准版 + i18n.tar.gz。
+#   - I18N_REF 改为由发版版本号自动推导（去掉 -forkN 等后缀），
+#     每月同步发版时无需再手动改。
+#   - actions/checkout、setup-node、pnpm/action-setup 与 Node 版本
+#     跟随上游 CI 升级。
 
 name: Fork Release Build
 
@@ -22,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "前端版本号，例如 4.2.7（建议带 fork 后缀如 4.2.7-fork1，避免与上游 tag 撞名）"
+        description: "前端版本号，例如 4.2.10（每月同步自动以最新上游版本号触发；手动发版也可带 fork 后缀如 4.2.10-fork1）"
         required: true
         type: string
 
@@ -37,15 +45,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           run_install: false
 
@@ -59,12 +67,12 @@ jobs:
           echo "VERSION_TAG=v${VERSION}" >> "$GITHUB_ENV"
 
       # i18n：拉官方 zh-CN 语言包（只解出 ./zh-CN，不要 zh-TW）。
+      # I18N_REF 由发版版本号自动推导（4.2.10-fork1 -> v4.2.10），
       # 先按 I18N_REF 拉，失败退 edge；两次都失败直接中断，不发只有英文的包。
       - name: Prepare i18n
-        env:
-          I18N_REF: v4.2.7 # 升级前端版本时同步改这里
         run: |
           set -euo pipefail
+          I18N_REF="v${VERSION%%-*}"
           base="https://github.com/OpenListTeam/OpenList-Frontend/releases/download"
           curl -fL --retry 3 -o i18n.tar.gz "${base}/${I18N_REF}/i18n.tar.gz" \
             || curl -fL --retry 3 -o i18n.tar.gz "${base}/edge/i18n.tar.gz"
@@ -91,27 +99,12 @@ jobs:
           mkdir -p release
           mv "openlist-frontend-dist-${VERSION_TAG}.tar.gz" i18n.tar.gz release/
 
-      # ============ 精简版 ============
-      - name: Build lite
-        run: pnpm build:lite
-
-      - name: Package lite
-        run: |
-          set -e
-          test -f dist/index.html
-          echo -n "$VERSION_TAG" > dist/VERSION
-
-          tar -czf "openlist-frontend-dist-lite-${VERSION_TAG}.tar.gz" -C dist .
-
-          mkdir -p lite-release
-          mv "openlist-frontend-dist-lite-${VERSION_TAG}.tar.gz" lite-release/
+      # 精简版已随上游 #740 移除（build:lite 不复存在），不再产出。
 
       - name: Verify archive structure
         run: |
           echo "=== standard ==="
           tar -tzf "release/openlist-frontend-dist-${VERSION_TAG}.tar.gz" | head -20
-          echo "=== lite ==="
-          tar -tzf "lite-release/openlist-frontend-dist-lite-${VERSION_TAG}.tar.gz" | head -10
           echo "=== version file ==="
           tar -xzOf "release/openlist-frontend-dist-${VERSION_TAG}.tar.gz" ./VERSION
 
@@ -124,13 +117,11 @@ jobs:
             Fork build of OpenList Frontend ${{ env.VERSION_TAG }}
 
             - `openlist-frontend-dist-${{ env.VERSION_TAG }}.tar.gz`（标准版，归档根为 `./`）
-            - `openlist-frontend-dist-lite-${{ env.VERSION_TAG }}.tar.gz`（精简版）
             - `i18n.tar.gz`（多语言包）
 
             产物结构与上游 `build.sh --release --compress` 一致，可直接被 OpenList 后端消费。
           files: |
             release/openlist-frontend-dist-${{ env.VERSION_TAG }}.tar.gz
             release/i18n.tar.gz
-            lite-release/openlist-frontend-dist-lite-${{ env.VERSION_TAG }}.tar.gz
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
