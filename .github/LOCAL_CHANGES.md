@@ -1,0 +1,55 @@
+# Fork 本地更改与上游同步说明
+
+本仓库是 [OpenListTeam/OpenList-Frontend](https://github.com/OpenListTeam/OpenList-Frontend)
+的 fork，在上游 `main` 之上保留以下本地更改。每月 10 号由
+`.github/workflows/sync_upstream.yml` 自动同步上游，规则见文末。
+
+## 本地更改清单
+
+代码注入点（文件内有 `fork 注入点` 注释，同步时靠合并/cherry-pick 自动保留）：
+
+- `src/pages/home/folder/ListItem.tsx`：文件行悬浮快捷按钮（下载/分享等）、
+  为按钮预留列宽与定位父级。
+- `src/pages/home/folder/context-menu.tsx`：单文件「下载」改为直接打开直链，
+  不再走批量下载。
+
+整文件覆盖（同步时若冲突，自动从备份分支恢复本文件，不要把官方版本合并回来）：
+
+- `src/pages/home/toolbar/Share.tsx`：精简分享弹窗（删除分享 ID、备注、
+  解压文件夹、排序、自述文件、头部等官方元素；有效期改为下拉预设，
+  默认 2 天；确认后新增「复制并关闭」）。文件头注释有完整差异说明。
+  2026-12-10 同步时把三处 `whiteSpace` 属性改为 `css` 写法，以适配
+  当前 hope-ui 的类型（视觉效果不变）。
+- `.github/workflows/build_release.yml`：fork 自包含发版流程（无 GPG/
+  Crowdin/npm 依赖；构建时从官方 release 拉 zh-CN 语言包）。语言包版本
+  由发版版本号自动推导（去掉 `-forkN` 等后缀），无需再手动改
+  `I18N_REF`。上游已在 #740 移除 lite 精简版构建，因此 fork 发版只产出
+  标准版 + `i18n.tar.gz`。
+
+同步机制本身：
+
+- `.github/workflows/sync_upstream.yml` + `.github/scripts/sync_upstream.sh`
+  （每月 10 号 03:00 UTC / 北京时间 11:00，也可手动触发）。
+- 本文件。
+
+已移除的上游专属工作流（在 fork 里依赖上游 secrets/基础设施，只会报错
+或与同步竞态；翻译与格式化成果会随上游同步带入）：
+
+- `.github/workflows/sync_repo.yml`（上游 Gitee 镜像）
+- `.github/workflows/i18n_sync.yml`（上游 Crowdin/i18n 机器人）
+- `.github/workflows/format.yml`（上游自动格式化机器人）
+
+## 每月同步规则
+
+1. 动手前先把当前 `main` 推到 `backup/pre-sync-<UTC 时间>` 备份分支。
+2. 优先合并上游 `main`，干净合并则所有本地更改自动保留。
+3. 合并冲突时：重置到上游，逐个 cherry-pick 本地提交；仍冲突的提交
+   跳过（完整保留在备份分支），并在运行摘要和自动创建的 issue 中报告。
+4. 有提交被跳过时，自动从备份分支恢复「整文件覆盖」与同步机制文件，
+   保证发版与下月同步不中断；若上游改动过 `build_release.yml` 或
+   `Share.tsx`，恢复后请对照上游 diff 复核一次。
+5. 同步后镜像上游 tag（已有 Release 的 tag 与本次待发版 tag 除外），
+   并以最新上游版本号触发 `build_release.yml` 发版；该版本已有
+   Release 时跳过。
+
+备份分支会随月份累积，确认无用后可手动删除旧的 `backup/pre-sync-*`。
