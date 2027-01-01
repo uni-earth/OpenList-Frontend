@@ -2,7 +2,14 @@
 # Sync this fork with upstream OpenListTeam/OpenList-Frontend.
 #
 # Policy:
-#   1. If upstream has new commits, first push a backup branch
+#   0. Release gate (weekly Saturday check): only sync when upstream has
+#      a new formal release (latest stable vX.Y.Z tag reachable from
+#      upstream/main) that this fork has not released yet. If the latest
+#      upstream formal release already exists here, exit without changing
+#      anything — upstream commits without a formal release do not
+#      trigger a sync. FORCE_SYNC=true (manual workflow_dispatch input)
+#      bypasses the gate.
+#   1. Before syncing, first push a backup branch
 #      backup/pre-sync-<UTC timestamp> pointing at the current main.
 #      Nothing is modified before the backup exists on the remote.
 #   2. Try a normal merge of upstream/main. A clean merge preserves all
@@ -76,6 +83,43 @@ UP_HEAD="$(git rev-parse "upstream/$UPSTREAM_BRANCH")"
 summary "## Upstream sync (attempt $ATTEMPT)"
 summary "- Local main before sync: \`$MAIN_HEAD\`"
 summary "- Upstream $UPSTREAM_BRANCH: \`$UP_HEAD\`"
+
+# Latest stable upstream release tag reachable from upstream/main.
+LATEST_TAG="$(git for-each-ref --merged="upstream/$UPSTREAM_BRANCH" --sort=-v:refname --format='%(refname:strip=2)' refs/upstream-tags/ | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+summary "- Latest upstream formal release tag: \`${LATEST_TAG:-none}\`"
+
+# release_exists <tag>: 0 = release exists here, 1 = not found, 2 = error.
+release_exists() {
+  local out
+  if out="$("$GH" release view "$1" 2>&1 >/dev/null)"; then
+    return 0
+  fi
+  case "$out" in
+    *"not found"*|*"Not Found"*) return 1 ;;
+    *) echo "$out" >&2; return 2 ;;
+  esac
+}
+
+if [ "${FORCE_SYNC:-false}" != "true" ]; then
+  if [ -z "$LATEST_TAG" ]; then
+    summary "- No upstream formal release tag found; nothing to do."
+    exit 0
+  fi
+  set +e
+  release_exists "$LATEST_TAG"
+  gate_rc=$?
+  set -e
+  if [ "$gate_rc" -eq 0 ]; then
+    summary "- No new formal upstream release (latest \`$LATEST_TAG\` already released here); leaving everything unchanged."
+    exit 0
+  elif [ "$gate_rc" -eq 2 ]; then
+    summary "- Could not check whether release \`$LATEST_TAG\` exists here; aborting without changes."
+    exit 1
+  fi
+  summary "- New formal upstream release \`$LATEST_TAG\` not yet released here; syncing."
+else
+  summary "- FORCE_SYNC=true; bypassing the formal-release gate."
+fi
 
 MODE="noop"
 BACKUP_BRANCH=""
@@ -170,9 +214,6 @@ else
   summary "- Pushed synced main: \`$(git rev-parse HEAD)\` (mode: $MODE)"
 fi
 
-# Latest stable upstream release tag reachable from upstream/main.
-LATEST_TAG="$(git for-each-ref --merged="upstream/$UPSTREAM_BRANCH" --sort=-v:refname --format='%(refname:strip=2)' refs/upstream-tags/ | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
-
 # Mirror upstream tags, except tags that already have a release here and
 # except LATEST_TAG: the release build creates that tag at the built
 # commit, so it must not pre-exist pointing at the upstream commit.
@@ -207,7 +248,7 @@ else
 fi
 
 if [ "${#SKIPPED[@]}" -gt 0 ] || [ -n "$WF_CHANGES" ]; then
-  BODY="The monthly upstream sync on $(date -u +%Y-%m-%d) needs manual review.
+  BODY="The weekly upstream sync on $(date -u +%Y-%m-%d) needs manual review.
 
 Backup branch (contains the exact pre-sync main): \`$BACKUP_BRANCH\`
 "
