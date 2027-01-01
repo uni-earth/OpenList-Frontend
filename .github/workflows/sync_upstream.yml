@@ -1,18 +1,27 @@
 name: Sync Upstream
 
-# Monthly sync with OpenListTeam/OpenList-Frontend on the 10th.
-# 03:00 UTC = 11:00 Asia/Shanghai. Also runnable manually, and runs when
-# the sync machinery itself changes.
-# The sync backs up main to a backup/pre-sync-* branch before changing
-# anything, preserves local changes via merge (falling back to
-# cherry-pick with conflicting commits skipped and reported), and then
-# triggers build_release.yml for the latest upstream version.
+# Weekly check every Saturday for a new formal release of
+# OpenListTeam/OpenList-Frontend. 03:00 UTC = 11:00 Asia/Shanghai.
+# The sync script only syncs when upstream's latest formal release
+# (stable vX.Y.Z tag) has not been released in this fork yet; otherwise
+# it exits without changing anything. Also runnable manually (with an
+# optional force input that bypasses the formal-release gate), and runs
+# when the sync machinery itself changes.
+# When it does sync, it backs up main to a backup/pre-sync-* branch
+# before changing anything, preserves local changes via merge (falling
+# back to cherry-pick with conflicting commits skipped and reported),
+# and then triggers build_release.yml for the new upstream version.
 # See .github/scripts/sync_upstream.sh and .github/LOCAL_CHANGES.md.
 
 on:
   schedule:
-    - cron: "0 3 10 * *"
+    - cron: "0 3 * * 6"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Sync even if there is no new formal upstream release"
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -43,4 +52,5 @@ jobs:
       - name: Sync with upstream and trigger release build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_SYNC: ${{ inputs.force || false }}
         run: bash .github/scripts/sync_upstream.sh
